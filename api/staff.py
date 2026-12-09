@@ -206,7 +206,8 @@ def receive_purchase_order(po_id: int, conn: sqlite3.Connection = Depends(get_db
     po = conn.execute("SELECT work_order_id FROM purchase_orders WHERE id = ?", (po_id,)).fetchone()
     lines = next(o for o in procurement.list_purchase_orders(conn, po["work_order_id"]) if o["id"] == po_id)
     events.record(conn, po["work_order_id"], "mechanic", "parts_received",
-                  f"Marked {', '.join(line['sku'] for line in lines['lines'])} received from {lines['supplier']}")
+                  f"Marked {', '.join(line['sku'] for line in lines['lines'])} received from {lines['supplier']}",
+                  {"purchase_order_id": po_id})
     started = flow.start_when_ready(conn, po["work_order_id"])  # the last part in: the shop books and starts it
     return {"status": "received", "repair_started": started}
 

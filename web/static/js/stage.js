@@ -210,6 +210,8 @@ function cue(story) {
   } else if (story.whose === "mechanic") {
     if (story.step === 1) mechanic = id ? [] : [".start-agent", ".job-chat .composer button[type=submit]"];
     else mechanic = [...(story.action === "send_draft" ? draft : [".nextbar .do .btn", ".reply-band .btn-ask"]), ...row,
+      // When the next button is on a tab that isn't showing, ring the tab.
+      story.action === "reply" ? '#tab-messages[aria-selected="false"]' : story.action && story.action !== "send_draft" ? '#tab-overview[aria-selected="false"]' : null,
       '.job[data-view="chat"] .job-switch button:last-child'];  // the next button is on the work order half
   }
   const customer = story.whose === "customer" ? [".btn-big"] : [];

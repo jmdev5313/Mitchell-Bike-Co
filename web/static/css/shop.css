@@ -312,6 +312,17 @@ body.customer {
 .draft-band .textarea { border-color: var(--manila-text); min-height: 120px; }
 .draft-band .actions { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
 
+/* Notices: what changed on the work order since the Mechanic looked, above the quote */
+.notices { margin: 0 0 var(--s3); padding: var(--s3) 0; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair); }
+.notices .head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin-bottom: 6px; }
+.notices .head .title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.notices ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.notices li { display: flex; gap: var(--s2); align-items: baseline; }
+.notices li .badge { flex: none; }
+.notices li.is-refused strong { color: var(--red); }
+.quote-status { margin: 8px 0 0; }
+.quote-status .declined { font-weight: 600; }
+
 /* Reply band: the Customer's unanswered message, and the two ways to answer it */
 .reply-band {
   border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair);
