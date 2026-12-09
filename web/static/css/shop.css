@@ -312,6 +312,22 @@ body.customer {
 .draft-band .textarea { border-color: var(--manila-text); min-height: 120px; }
 .draft-band .actions { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
 
+/* Reply band: the Customer's unanswered message, and the two ways to answer it */
+.reply-band {
+  border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair);
+  padding: var(--s4) var(--s5) 20px; display: flex; flex-direction: column; gap: 10px;
+}
+.reply-band:focus { outline: none; }
+.reply-band:focus-visible { outline: 3px solid var(--work-blue); outline-offset: -3px; }
+.reply-band .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px var(--s3); }
+.reply-band .head .title { font-weight: 600; }
+.reply-band .head .meta { font-size: 13px; color: var(--slate); }
+.reply-band .said { margin: 0; padding-left: var(--s3); border-left: 3px solid var(--ink); white-space: pre-line; font-size: 17px; }
+.reply-band .actions { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
+.reply-band .reply-writer { display: flex; flex-direction: column; gap: 8px; }
+.reply-band .reply-writer label { font-size: 14px; font-weight: 600; }
+.reply-band [hidden] { display: none; }
+
 /* Message thread (Mechanic view) */
 .mthread { list-style: none; margin: 0; padding: 0; }
 .mthread li { display: flex; flex-wrap: wrap; gap: 2px var(--s5); padding: var(--s3) 0; border-bottom: 1px solid var(--hair); }

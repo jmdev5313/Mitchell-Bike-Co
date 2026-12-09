@@ -143,15 +143,15 @@ export function draftBand(order, { onChange, customerName }) {
             `Send to ${first}`)))));
   dialog.addEventListener("cancel", () => { textarea.value = big.value; });
 
-  return h("div", { class: "draft-band", id: `${id}-band`, tabindex: "-1" },
+  const openEditor = () => { big.value = textarea.value; dialog.showModal(); big.focus(); big.setSelectionRange(0, 0); big.scrollTop = 0; };
+  const band = h("div", { class: "draft-band", id: `${id}-band`, tabindex: "-1" },
     h("div", { class: "head" },
       h("label", { class: "title", for: id }, `Draft to ${first}`),
       h("span", { class: "meta" },
         draft.quoted_total_cents !== null ? `Carries the ${dollars(draft.quoted_total_cents)} quote · ` : "",
         `Drafted by the ${draft.author === "agent" ? "Agent" : "Mechanic"}, ${shortDate(draft.created_at)}`,
         " · ",
-        h("button", { type: "button", class: "linkish", onclick: () => { big.value = textarea.value; dialog.showModal(); big.focus(); big.setSelectionRange(0, 0); big.scrollTop = 0; } },
-          "Expand"))),
+        h("button", { type: "button", class: "linkish", onclick: openEditor }, "Expand"))),
     textarea,
     h("p", { class: "who-sends", style: "margin: 0" },
       "The Agent can't send messages. Only you can, after reviewing it."),
@@ -160,6 +160,75 @@ export function draftBand(order, { onChange, customerName }) {
       h("button", { type: "button", class: "btn btn-outline",
         onclick: () => run("Saving…", save) }, "Save edits")),
     status, dialog);
+  // "Review and send" from the chat or the next step opens the draft in the large editor, wherever the panel is.
+  band.openEditor = openEditor;
+  return band;
+}
+
+/** Customer messages since the shop last wrote: they're waiting on an answer. */
+export function unanswered(order) {
+  const sent = order.messages.filter((m) => m.status !== "draft");
+  const out = [];
+  for (let i = sent.length - 1; i >= 0 && sent[i].direction === "from_customer"; i--) out.unshift(sent[i]);
+  return out;
+}
+
+/**
+ * The Customer's unanswered message, at the top of the Messages tab, with the two ways to answer it:
+ * ask the Agent for a draft, or write one yourself. Either way it becomes a draft that only the Mechanic sends.
+ */
+export function replyBand(order, { onAskAgent, onChange, customerName }) {
+  const waiting = unanswered(order);
+  if (!waiting.length || order.messages.some((m) => m.status === "draft")) return null;
+  const first = (customerName || "the Customer").split(" ")[0];
+  const id = order.work_order_id;
+  const status = h("p", { class: "small", role: "status", style: "margin: 0" });
+  const textarea = h("textarea", { id: `reply-${id}`, class: "textarea", rows: 4 });
+  let busy = false;
+
+  async function run(label, work) {
+    if (busy) return;
+    const body = textarea.value.trim();
+    if (!body) { status.textContent = `Write the message to ${first} first.`; textarea.focus(); return; }
+    busy = true;
+    status.textContent = label;
+    try {
+      await work(body);
+      onChange();
+    } catch (e) {
+      busy = false;
+      status.replaceChildren(h("span", { class: "notice-refused", style: "display: block" },
+        h("strong", {}, "Couldn't do that: "), e.message));
+    }
+  }
+  const write = (body) => staff(`/api/work-orders/${id}/messages`, { method: "POST", body: { body } });
+
+  const writer = h("div", { class: "reply-writer", hidden: true },
+    h("label", { for: `reply-${id}` }, `Your reply to ${first}`),
+    textarea,
+    h("div", { class: "actions" },
+      h("button", { type: "button", class: "btn btn-send", onclick: () => run("Sending…", async (body) => {
+        const draft = await write(body);
+        await staff(`/api/messages/${draft.id}/send`, { method: "POST" });
+      }) }, `Send to ${first}`),
+      h("button", { type: "button", class: "btn btn-outline", onclick: () => run("Saving…", write) }, "Save as draft"),
+      h("button", { type: "button", class: "linkish", onclick: () => { writer.hidden = true; choices.hidden = false; status.textContent = ""; choices.querySelector("button").focus(); } }, "Cancel")));
+
+  const choices = h("div", { class: "actions" },
+    h("button", { type: "button", class: "btn btn-ask", onclick: () => {
+      status.textContent = "Sent to the Agent in the chat. Its draft replaces this when it's ready.";
+      onAskAgent(order.next_step.action && order.next_step.action.prompt
+        || `${first} replied on work order #${id}. Draft an answer I can send.`);
+    } }, "Ask the Agent to draft a reply"),
+    h("button", { type: "button", class: "btn btn-outline", onclick: () => { choices.hidden = true; writer.hidden = false; textarea.focus(); } },
+      "Write it yourself"));
+
+  return h("div", { class: "reply-band", id: `reply-band-${id}`, tabindex: "-1", role: "region", "aria-label": `${first} is waiting for a reply` },
+    h("div", { class: "head" },
+      h("span", { class: "title" }, waiting.length > 1 ? `${waiting.length} new messages from ${first}` : `New message from ${first}`),
+      h("span", { class: "meta" }, shortDate(waiting[waiting.length - 1].sent_at))),
+    waiting.map((m) => h("blockquote", { class: "said" }, m.body)),
+    choices, writer, status);
 }
 
 /** The Customer's private link, with open and copy. */
@@ -224,6 +293,15 @@ export function askAgent(order, prompt) {
   location.hash = `#/work-orders/${order.work_order_id}`;
 }
 
+/** The tab a link asked the job screen to open on (set by "Read and reply" away from the job). */
+export function takeTab() {
+  try {
+    const value = sessionStorage.getItem("mbc-tab");
+    sessionStorage.removeItem("mbc-tab");
+    return value || "";
+  } catch { return ""; }
+}
+
 export function takePrefill() {
   try {
     const value = sessionStorage.getItem("mbc-prefill");
@@ -233,7 +311,7 @@ export function takePrefill() {
 }
 
 /** What happens next, whose turn it is, and the one button that moves it forward. */
-export function nextStepBar(order, { onChange, onFinished, onAskAgent, onReviewDraft } = {}) {
+export function nextStepBar(order, { onChange, onFinished, onAskAgent, onReviewDraft, onReply } = {}) {
   const step = order.next_step;
   const action = step.action;
   const id = order.work_order_id;
@@ -268,6 +346,12 @@ export function nextStepBar(order, { onChange, onFinished, onAskAgent, onReviewD
         await staff(`/api/work-orders/${id}/finish`, { method: "POST" });
         if (onFinished) onFinished();
       }) }, action.label));
+    } else if (action.kind === "reply") {
+      controls.push(h("button", { type: "button", class: "btn", onclick: () => {
+        if (onReply) return onReply();
+        try { sessionStorage.setItem("mbc-tab", "messages"); } catch { /* private mode */ }
+        location.hash = `#/work-orders/${id}`;
+      } }, action.label));
     } else if (action.kind === "ask_agent") {
       controls.push(h("button", { type: "button", class: "btn", onclick: () => (onAskAgent ? onAskAgent(action.prompt) : askAgent(order, action.prompt)) }, action.label));
     }

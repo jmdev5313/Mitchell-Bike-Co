@@ -70,7 +70,8 @@ def test_next_step_follows_the_work_order(conn, tmp_path, monkeypatch, diagnosed
     assert next_step(conn, diagnosed, "quoted")["waiting_on"] == "customer"
     msgs.receive_message(conn, diagnosed, "Can it be ready by Friday?")
     step = next_step(conn, diagnosed, "quoted")
-    assert step["action"]["kind"] == "ask_agent" and "Can it be ready by Friday?" in step["action"]["prompt"]
+    assert step["action"]["kind"] == "reply" and "Can it be ready by Friday?" in step["action"]["prompt"]
+    assert step["action"]["message_id"] == msgs.list_messages(conn, diagnosed)[-1].id
     msgs.send_draft(conn, msgs.draft_message(conn, diagnosed, "Yes, Thursday works").id)  # answered
     flow.customer_decides(conn, draft.id, approved=True)  # the shop places the planned order
     step = next_step(conn, diagnosed, "awaiting_parts")

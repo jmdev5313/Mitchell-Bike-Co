@@ -5,8 +5,8 @@ import { h, icon, api, dollars, shortDate, longDate } from "./dom.js";
 
 const PANEL = "M2 3h14v12H2zM11 3v12";
 import {
-  staff, Unauthorized, progressStrip, ledger, draftBand, customerLink, nextStepBar, historySection,
-  takePrefill, HERO, startWithAgent, workshopNav,
+  staff, Unauthorized, progressStrip, ledger, draftBand, replyBand, unanswered, customerLink, nextStepBar, historySection,
+  takePrefill, takeTab, HERO, startWithAgent, workshopNav,
 } from "./staff.js";
 import { mechanicTurn, agentTurn, composerForm } from "./agent.js";
 import { explainRecordedRuns, longDate as recordedDate } from "./story.js";
@@ -18,11 +18,12 @@ const TABS = [
     label: (order) => {
       const sent = order.messages.filter((m) => m.status !== "draft").length;
       const draft = order.messages.some((m) => m.status === "draft");
-      const fromCustomer = ui.unread.size;
+      // The Customer's messages stay marked until they're answered (a draft in hand counts).
+      const fromCustomer = draft ? 0 : unanswered(order).length;
       return [`Messages · ${sent}`,
         // Worded like the other New badges, so it doesn't read as a second count next to the total.
         fromCustomer ? h("span", { class: "badge tab-badge", "aria-hidden": "true" }, fromCustomer > 1 ? `${fromCustomer} new` : "New") : null,
-        fromCustomer ? h("span", { class: "visually-hidden" }, `, ${fromCustomer} new from ${order.bike.customer.split(" ")[0]}`) : null,
+        fromCustomer ? h("span", { class: "visually-hidden" }, `, ${fromCustomer} new from ${order.bike.customer.split(" ")[0]}, waiting for a reply`) : null,
         draft ? h("span", { class: "tab-dot", title: "A draft is waiting" },
           h("span", { class: "visually-hidden" }, ", a draft is waiting")) : null];
     },
@@ -32,7 +33,7 @@ const TABS = [
 ];
 
 // Kept across re-renders (the workshop refreshes in place when something happens).
-const ui = { orderId: undefined, tab: "overview", view: "chat", unread: new Set() };
+const ui = { orderId: undefined, tab: "overview", view: "chat" };
 
 function isCollapsed() {
   try { return localStorage.getItem("mbc-panel") === "collapsed"; } catch { return false; }
@@ -60,10 +61,15 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
   }
 
   const id = order ? order.work_order_id : null;
-  if (ui.orderId !== id) Object.assign(ui, { orderId: id, tab: "overview", view: "chat", unread: new Set() });
-  // The Customer's new messages stay marked on the Messages tab until it's opened, even though
-  // opening the job marks the work order seen.
-  if (order) for (const e of order.unseen) if (e.kind === "replied") ui.unread.add(e.id);
+  // A job opens on Messages when the Customer is waiting for an answer, or when a link asked for it.
+  const asked = takeTab();
+  if (ui.orderId !== id) {
+    const reply = order && order.next_step.action && order.next_step.action.kind === "reply";
+    // (At narrow widths that also means the work order half, where the message is.)
+    Object.assign(ui, { orderId: id, tab: reply || asked === "messages" ? "messages" : "overview", view: reply ? "order" : "chat" });
+  } else if (asked === "messages") {
+    ui.tab = "messages";
+  }
   const customer = order ? order.bike.customer : "";
   const first = customer.split(" ")[0];
   document.title = `${order ? `Work order #${id}` : "New job"} · Workshop · Mitchell Bike Co.`;
@@ -159,10 +165,6 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
     const body = ui.tab === "bike" ? bikeTab(order)
       : ui.tab === "history" ? h("div", { class: "rail-section" }, historySection(order))
         : ui.tab === "messages" ? messagesTab() : overviewTab();
-    if (ui.tab === "messages" && ui.unread.size) {
-      ui.unread.clear();
-      return drawPanel();
-    }
     panel.replaceChildren(tablist, h("div", { id: "tabpanel", role: "tabpanel", "aria-labelledby": `tab-${ui.tab}` }, body));
   }
 
@@ -191,6 +193,7 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
         onFinished: () => recording ? rerender() : composer.api.send(
           `The repair on work order #${id} is done. Draft ${first} a short message that the bike is ready to pick up and can be paid for from the link.`),
         onAskAgent: (prompt) => { showView("chat"); composer.api.setText(prompt); },
+        onReply: () => showReply(),
       }),
       diffs.length ? h("div", { class: "mismatch", style: "margin: 16px 24px 0" },
         h("div", { class: "label" }, "Differs from catalog"),
@@ -209,6 +212,7 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
     const thread = order.messages.filter((m) => m.status !== "draft");
     return [
       draftBand(order, { onChange: rerender, customerName: customer }),
+      replyBand(order, { onChange: rerender, customerName: customer, onAskAgent: askAgentToReply }),
       h("div", { class: "rail-section" },
         h("h2", {}, `Messages with ${first}`),
         thread.length ? h("ol", { class: "mthread" }, thread.map((m) => h("li", {},
@@ -222,18 +226,35 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
     ];
   }
 
-  // "Review and send" in the chat, and "Review the draft" in the next step: show the draft and put focus on it.
+  // "Review and send" in the chat, and "Review the draft" in the next step: open the draft in the
+  // large editor over the screen, with the Messages tab behind it (where the draft lives once it's closed).
   function reveal() {
-    if (root.classList.contains("is-collapsed")) toggle();
+    if (root.classList.contains("is-collapsed")) toggle();  // the editor lives in the panel: a hidden panel can't show it
     ui.tab = "messages";
     drawPanel();
     showView("order");
     const band = panel.querySelector(".draft-band");
+    if (band) band.openEditor();
+  }
+
+  // "Read and reply" in the next step: the Customer's message, and the ways to answer it.
+  function showReply() {
+    if (root.classList.contains("is-collapsed")) toggle();
+    ui.tab = "messages";
+    drawPanel();
+    showView("order");
+    const band = panel.querySelector(".reply-band");
     if (!band) return;
     band.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     band.focus({ preventScroll: true });
-    band.classList.add("is-flagged");
-    setTimeout(() => band.classList.remove("is-flagged"), 2600);
+  }
+
+  // "Ask the Agent to draft a reply": straight to the Agent, no second Send. In a recorded run the
+  // Mechanic's words are the recording's, so it points at Play instead.
+  function askAgentToReply(prompt) {
+    showView("chat");
+    if (recording) return composer.querySelector("button[type=submit]")?.focus();
+    composer.api.send(prompt);
   }
 
   // --- Layout: collapse, and the narrow-width switch ---

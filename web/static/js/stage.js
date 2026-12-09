@@ -209,7 +209,7 @@ function cue(story) {
     mechanic = [".job-chat .composer button[type=submit]", '.job[data-view="work"] .job-switch button:first-child'];  // Play
   } else if (story.whose === "mechanic") {
     if (story.step === 1) mechanic = id ? [] : [".start-agent", ".job-chat .composer button[type=submit]"];
-    else mechanic = [...(story.action === "send_draft" ? draft : [".nextbar .do .btn"]), ...row,
+    else mechanic = [...(story.action === "send_draft" ? draft : [".nextbar .do .btn", ".reply-band .btn-ask"]), ...row,
       '.job[data-view="chat"] .job-switch button:last-child'];  // the next button is on the work order half
   }
   const customer = story.whose === "customer" ? [".btn-big"] : [];
