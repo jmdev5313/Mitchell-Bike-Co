@@ -24,6 +24,10 @@ class MessageEdit(BaseModel):
     body: str = Field(min_length=1)
 
 
+class NewMessage(BaseModel):
+    body: str = Field(min_length=1)
+
+
 class Schedule(BaseModel):
     scheduled_for: str = Field(description="YYYY-MM-DD", examples=["2026-11-19"])
 
@@ -57,10 +61,12 @@ def next_step(conn: sqlite3.Connection, work_order_id: int, status: str) -> dict
         return {"text": f"Review and send the {'quote' if quote else 'draft'} to {name}", "waiting_on": "mechanic",
                 "action": {"kind": "send_draft", "message_id": drafts[-1].id, "label": f"Send to {name}"}}
     if status not in ("paid", "declined") and sent and sent[-1].direction == "from_customer":
-        reply = sent[-1].body
-        return {"text": f"{name} replied: draft an answer", "waiting_on": "mechanic",
-                "action": {"kind": "ask_agent", "label": "Ask the Agent to answer",
-                           "prompt": f"{name} replied on work order #{work_order_id}: “{reply}” Draft an answer I can send."}}
+        # The reply waits in the Messages tab, where it can be answered: by asking the Agent
+        # for a draft (the prompt), or by the Mechanic writing one.
+        reply = sent[-1]
+        return {"text": f"{name} sent a message: answer it", "waiting_on": "mechanic",
+                "action": {"kind": "reply", "message_id": reply.id, "label": "Read and reply",
+                           "prompt": f"{name} replied on work order #{work_order_id}: “{reply.body}” Draft an answer I can send."}}
     if status in ("intake", "diagnosed"):
         return {"text": "The Agent is building the quote", "waiting_on": "agent"}
     if status == "quoted":
@@ -169,7 +175,16 @@ def mark_seen(work_order_id: int, conn: sqlite3.Connection = Depends(get_db)) ->
 def edit_draft(message_id: int, edit: MessageEdit, conn: sqlite3.Connection = Depends(get_db)) -> dict[str, Any]:
     """Edit a draft before sending it."""
     msg = messages.edit_draft(conn, message_id, edit.body)
-    events.record(conn, msg.work_order_id, "mechanic", "draft_edited", "Edited the Agent's draft before sending")
+    whose = "the Agent's" if msg.author == "agent" else "a"
+    events.record(conn, msg.work_order_id, "mechanic", "draft_edited", f"Edited {whose} draft before sending")
+    return asdict(msg)
+
+
+@router.post("/work-orders/{work_order_id}/messages")
+def write_draft(work_order_id: int, new: NewMessage, conn: sqlite3.Connection = Depends(get_db)) -> dict[str, Any]:
+    """The Mechanic writes a message to the Customer themselves. It's a draft until sent."""
+    msg = messages.draft_message(conn, work_order_id, new.body, author="mechanic")
+    events.record(conn, work_order_id, "mechanic", "draft_written", f"Wrote a draft to {_first_name(conn, work_order_id)}")
     return asdict(msg)
 
 

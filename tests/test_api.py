@@ -46,6 +46,23 @@ def test_mechanic_reviews_and_sends_the_quote(client, conn, quoted):
     assert sent["customer_link_token"] == customer_links.link_token(conn, quoted)
 
 
+def test_mechanic_writes_a_reply_themselves(client, conn, quoted, quote_sent):
+    messages.receive_message(conn, quoted, "Can it be ready by Friday?")
+    assert client.get(f"/api/work-orders/{quoted}", headers=STAFF).json()["next_step"]["action"]["kind"] == "reply"
+
+    draft = client.post(f"/api/work-orders/{quoted}/messages", headers=STAFF, json={"body": "Yes, Thursday works."}).json()
+    assert (draft["status"], draft["author"], draft["direction"]) == ("draft", "mechanic", "to_customer")
+    detail = client.get(f"/api/work-orders/{quoted}", headers=STAFF).json()
+    assert detail["next_step"]["action"] == {"kind": "send_draft", "message_id": draft["id"], "label": "Send to Emma"}
+    assert detail["history"][-1]["summary"] == "Wrote a draft to Emma"
+
+    client.post(f"/api/messages/{draft['id']}/send", headers=STAFF)
+    detail = client.get(f"/api/work-orders/{quoted}", headers=STAFF).json()
+    assert detail["next_step"]["waiting_on"] == "customer"
+    assert client.post(f"/api/work-orders/{quoted}/messages", headers=STAFF, json={"body": ""}).status_code == 422
+    assert client.post("/api/work-orders/999/messages", headers=STAFF, json={"body": "Hi"}).status_code == 404
+
+
 def test_rule_refusals_are_409_with_the_reason(client, conn, quote_sent):
     response = client.patch(f"/api/messages/{quote_sent}", headers=STAFF, json={"body": "too late"})
     assert response.status_code == 409
