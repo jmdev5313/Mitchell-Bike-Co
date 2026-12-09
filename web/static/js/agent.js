@@ -262,8 +262,14 @@ async function streamTurn(conversationId, form, transcript, { replay = false } =
   const content = h("div", { class: "content" }, logSlot, working);
   const turn = h("div", { class: "turn" }, agentSpeaker(replay), content);
   transcript.append(turn);
-  const redraw = () => logSlot.replaceChildren(activityLog(tools, progress, { live: true }) || "");
-  content.scrollIntoView({ block: "end", behavior: "smooth" });
+  // Follow the turn as it grows, unless the Mechanic has scrolled up to read something.
+  const follow = (change) => {
+    const atEnd = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 120;
+    change();
+    if (atEnd) transcript.scrollTop = transcript.scrollHeight;
+  };
+  const redraw = () => follow(() => logSlot.replaceChildren(activityLog(tools, progress, { live: true }) || ""));
+  transcript.scrollTop = transcript.scrollHeight;
 
   const response = await fetch(`/api/conversations/${conversationId}/messages`, {
     method: "POST", headers: { Authorization: `Bearer ${passcode()}` }, body: form,
@@ -294,7 +300,7 @@ async function streamTurn(conversationId, form, transcript, { replay = false } =
       const data = JSON.parse((chunk.match(/^data: (.*)$/m) || [, "{}"])[1]);
       if (kind === "tool_call") { tools.push(data); redraw(); }
       else if (kind === "progress") { progress.push(data.text); redraw(); }
-      else if (kind === "reply") { working.remove(); content.append(...richText(data.text)); }
+      else if (kind === "reply") follow(() => { working.remove(); content.append(...richText(data.text)); });
       else if (kind === "error") throw new Error(data.detail);
     }
   }

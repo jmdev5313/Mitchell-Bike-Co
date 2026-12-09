@@ -232,3 +232,16 @@ def _ordered_qty(conn, work_order_id: int, part_id: int) -> int:
            WHERE po.work_order_id = ? AND pol.part_id = ? AND po.status != 'cancelled'""",
         (work_order_id, part_id),
     ).fetchone()[0]
+
+
+def describe_parts(conn: sqlite3.Connection, skus: list[str]) -> str:
+    """Parts in plain words for people, by category: "the cassette", "the cassette and chain"."""
+    words: list[str] = []
+    for sku in skus:
+        row = conn.execute("SELECT category FROM parts WHERE sku = ?", (sku,)).fetchone()
+        word = row["category"].replace("_", " ") if row else sku
+        if word not in words:
+            words.append(word)
+    if not words:
+        return "the parts"
+    return "the " + (words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1])

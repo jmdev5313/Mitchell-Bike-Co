@@ -32,7 +32,7 @@ export function explainRecordedRuns({ recordedOn = null, model = "Claude Sonnet 
   const rows = [
     ["What's real", "Every tool call runs again against the shop's rules: fit checks, stock, the locked quote, the order plan. The work order, its history and the audit log are made fresh in your shop."],
     ["What's recorded", `The Agent's words and choices, from ${model}${when}. The shop's calendar shows that day, so the dates in the quote line up.`],
-    ["What you can't do", "Change the Mechanic's messages, or ask the Agent something new. A Customer's question needs the live Agent too."],
+    ["What you can't do", "Change the Mechanic's messages, or ask the Agent something new. The Customer can still ask a question: you answer it yourself, as the Mechanic."],
     ["Why it's here", "Each live Agent turn costs a few cents, so the demo has a daily budget. When it's used up, recordings keep every story playable until the live Agent is back."],
   ];
   explainer?.remove();

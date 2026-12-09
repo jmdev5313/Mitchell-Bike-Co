@@ -208,7 +208,8 @@ def test_a_recorded_shop_pins_its_calendar(client):
         assert clock.today(conn) == date.today()
 
 
-def test_the_customer_cant_ask_questions_in_a_recorded_run(client):
+def test_the_customer_can_ask_questions_in_a_recorded_run(client):
+    """The Mechanic answers them by writing the reply, since the recording has no turn for them."""
     start(client, recorded=True)
     key = sandboxes.key_for(client.cookies[sandboxes.COOKIE])
     from demo.sample import create_sample
@@ -216,9 +217,8 @@ def test_the_customer_cant_ask_questions_in_a_recorded_run(client):
     with db.using(sandboxes.path_for(key)), closing(db.connect()) as conn:
         _, token, _ = create_sample(conn)
         public = f"{key}.{token}"
-    view = client.get(f"/api/customer/{public}").json()
-    assert view["can_ask"] is False
-    assert client.post(f"/api/customer/{public}/replies", json={"body": "Ready Friday?"}).status_code == 409
+    asked = client.post(f"/api/customer/{public}/replies", json={"body": "Ready Friday?"})
+    assert asked.status_code == 200 and asked.json()["messages"][-1]["body"] == "Ready Friday?"
 
 
 # --- The bot check ------------------------------------------------------------------------

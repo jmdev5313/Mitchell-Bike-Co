@@ -11,8 +11,20 @@ import {
 import { mechanicTurn, agentTurn, composerForm } from "./agent.js";
 import { explainRecordedRuns, longDate as recordedDate } from "./story.js";
 
+// What changes the Overview: the Customer's decision, orders placed or failed, parts in, the repair
+// started by the shop, payment. Shown as notices above the quote until the Mechanic clears them or leaves the job.
+const OVERVIEW_KINDS = new Set(["approved", "declined", "order_placed", "order_failed", "parts_received", "repair_started", "paid", "refunded"]);
+const ACTOR = { agent: "Agent", mechanic: "You", customer: "Customer", shop: "Shop" };
+
 const TABS = [
-  { id: "overview", label: () => "Overview" },
+  {
+    id: "overview",
+    label: () => [
+      "Overview",
+      ui.overviewNew ? h("span", { class: "badge tab-badge", "aria-hidden": "true" }, "New") : null,
+      ui.overviewNew ? h("span", { class: "visually-hidden" }, ", something changed") : null,
+    ],
+  },
   {
     id: "messages",
     label: (order) => {
@@ -33,7 +45,7 @@ const TABS = [
 ];
 
 // Kept across re-renders (the workshop refreshes in place when something happens).
-const ui = { orderId: undefined, tab: "overview", view: "chat" };
+const ui = { orderId: undefined, tab: "overview", view: "chat", fresh: [], lastEvent: 0, overviewNew: false };
 
 function isCollapsed() {
   try { return localStorage.getItem("mbc-panel") === "collapsed"; } catch { return false; }
@@ -63,13 +75,16 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
   const id = order ? order.work_order_id : null;
   // A job opens on Messages when the Customer is waiting for an answer, or when a link asked for it.
   const asked = takeTab();
+  const firstLook = ui.orderId !== id;
   if (ui.orderId !== id) {
     const reply = order && order.next_step.action && order.next_step.action.kind === "reply";
     // (At narrow widths that also means the work order half, where the message is.)
-    Object.assign(ui, { orderId: id, tab: reply || asked === "messages" ? "messages" : "overview", view: reply ? "order" : "chat" });
+    Object.assign(ui, { orderId: id, tab: reply || asked === "messages" ? "messages" : "overview", view: reply ? "order" : "chat",
+      fresh: [], lastEvent: 0, overviewNew: false });
   } else if (asked === "messages") {
     ui.tab = "messages";
   }
+  if (order) noticeChanges(order, firstLook);
   const customer = order ? order.bike.customer : "";
   const first = customer.split(" ")[0];
   document.title = `${order ? `Work order #${id}` : "New job"} · Workshop · Mitchell Bike Co.`;
@@ -82,7 +97,13 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
   // Keep the reader's place when this screen redraws itself.
   const old = app.querySelector(".job");
   const same = old && old.dataset.order === String(id) && old.dataset.convo === String(currentConvo);
-  const keep = same ? { chat: old.querySelector(".transcript").scrollTop, panel: old.querySelector(".job-panel").scrollTop } : null;
+  const oldChat = same ? old.querySelector(".transcript") : null;
+  const keep = same ? {
+    chat: oldChat.scrollTop,
+    // Reading the end of the conversation (as after a turn): stay at the end, so the Agent's reply and draft show.
+    atEnd: oldChat.scrollHeight - oldChat.scrollTop - oldChat.clientHeight < 120,
+    panel: old.querySelector(".job-panel").scrollTop,
+  } : null;
 
   // --- The conversation ---
   const prefill = takePrefill();
@@ -147,6 +168,7 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
           "When the Agent opens one, this becomes the job's screen: the quote, the draft to the Customer and the next step appear here, beside the conversation.")));
       return;
     }
+    if (ui.tab === "overview") ui.overviewNew = false;  // seen: the notices themselves stay until cleared
     const tabs = TABS.map((t) => h("button", {
       type: "button", role: "tab", id: `tab-${t.id}`, "aria-controls": "tabpanel",
       "aria-selected": String(ui.tab === t.id), tabindex: ui.tab === t.id ? "0" : "-1",
@@ -170,6 +192,7 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
 
   function overviewTab() {
     const diffs = order.bike.differs_from_catalog_model;
+    const freshOrders = new Set(ui.fresh.map((e) => e.detail && e.detail.purchase_order_id).filter(Boolean));
     const ordered = new Map();
     for (const po of order.purchase_orders) for (const line of po.lines) ordered.set(line.sku, po);
     const stock = (line) => {
@@ -178,7 +201,8 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
       const planned = order.order_plan.lines.find((l) => l.sku === line.sku);
       if (po) {
         return h("span", { class: po.status === "received" ? "stock-in" : "stock-out", style: "display: block" },
-          po.status === "received" ? `Arrived from ${po.supplier}` : `Ordered from ${po.supplier}, ${po.lead_time_days} days`);
+          po.status === "received" ? `Arrived from ${po.supplier}` : `Ordered from ${po.supplier}, ${po.lead_time_days} days`,
+          freshOrders.has(po.id) ? [" ", h("span", { class: "badge" }, "New")] : null);
       }
       if (line.in_stock) return h("span", { class: "stock-in", style: "display: block" }, "In stock");
       return h("span", { class: "stock-out", style: "display: block" },
@@ -200,19 +224,44 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
         diffs.map((d) => h("div", {}, `${d.kind.replace(/_/g, " ")}: `, h("s", { class: "muted" }, d.catalog_model), " → ", h("strong", {}, d.this_bike)))) : null,
       order.lines.length ? h("div", { class: "rail-section" },
         h("h2", {}, order.quoted_total_cents !== null ? "Quote" : "Quote (draft)"),
+        notices(),
         ledger(order.lines, order.quoted_total_cents ?? order.total_cents, {
           totalLabel: order.quoted_total_cents !== null ? "Total" : "Running total", stock,
         }),
         order.order_plan.promised_ready_on ? h("p", { class: "small", style: "margin: 10px 0 0" },
-          h("strong", {}, "Promised to the Customer: "), longDate(order.order_plan.promised_ready_on)) : null) : null,
+          h("strong", {}, "Promised to the Customer: "), longDate(order.order_plan.promised_ready_on)) : null,
+        quoteStatus()) : notices(),
     ];
+  }
+
+  // The newest changes first, each with who made it. "Clear" puts them away; leaving the job does too.
+  function notices() {
+    if (!ui.fresh.length) return null;
+    const box = h("div", { class: "notices", role: "status" },
+      h("div", { class: "head" },
+        h("span", { class: "title" }, ui.fresh.length > 1 ? `${ui.fresh.length} changes` : "What changed"),
+        h("button", { type: "button", class: "linkish", onclick: () => { ui.fresh = []; drawPanel(); } }, "Clear")),
+      h("ul", {}, ui.fresh.slice().reverse().map((e) => h("li", { class: e.is_error ? "is-refused" : null },
+        h("span", { class: "badge" }, "New"),
+        h("span", {}, h("strong", {}, `${ACTOR[e.actor] || ""}: `), e.summary)))));
+    return box;
+  }
+
+  // Where the quote stands with the Customer, once they've decided, and whether it's paid.
+  function quoteStatus() {
+    const paid = order.payments.find((p) => p.status === "paid");
+    const decided = order.decided_at && (order.status === "declined" ? `Declined by ${first}` : `Approved by ${first}`);
+    if (!decided && !paid) return null;
+    return h("p", { class: "small quote-status" },
+      decided ? h("span", { class: order.status === "declined" ? "declined" : null }, `${decided}, ${shortDate(order.decided_at)}`) : null,
+      paid ? [decided ? " · " : null, h("span", { class: "stock-in" }, `Paid ${dollars(paid.amount_cents)}, ${shortDate(paid.paid_at)}`)] : null);
   }
 
   function messagesTab() {
     const thread = order.messages.filter((m) => m.status !== "draft");
     return [
       draftBand(order, { onChange: rerender, customerName: customer }),
-      replyBand(order, { onChange: rerender, customerName: customer, onAskAgent: askAgentToReply }),
+      replyBand(order, { onChange: rerender, customerName: customer, onAskAgent: askAgentToReply, agent: !recording }),
       h("div", { class: "rail-section" },
         h("h2", {}, `Messages with ${first}`),
         thread.length ? h("ol", { class: "mthread" }, thread.map((m) => h("li", {},
@@ -354,7 +403,7 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
   if (saved) setWidth(saved, false);
   else resizer.setAttribute("aria-valuenow", String(Math.round(panel.getBoundingClientRect().width)));
   if (keep) {
-    transcript.scrollTop = keep.chat;
+    transcript.scrollTop = keep.atEnd ? transcript.scrollHeight : keep.chat;
     panel.scrollTop = keep.panel;
   } else {
     transcript.scrollTop = transcript.scrollHeight;
@@ -421,4 +470,24 @@ function bikeTab(order) {
       h("ol", { class: "small", style: "margin: 0; padding-left: 18px; line-height: 1.6" },
         order.bike.service_history.slice().reverse().map((r) =>
           h("li", {}, `${shortDate(r.date)} ${r.date.slice(0, 4)} · ${r.odometer_km?.toLocaleString("en-US") ?? "?"} km · ${r.summary}`)))) : null);
+}
+
+/**
+ * Collect the changes that matter on the Overview. On a first look at a job: what others did since the
+ * Mechanic last opened it. After that: every new event since this screen last drew, the Mechanic's
+ * "parts received" included (the shop starts the repair from it).
+ */
+function noticeChanges(order, firstLook) {
+  const newest = order.history.length ? order.history[order.history.length - 1].id : 0;
+  let found;
+  if (firstLook) {
+    const unseen = new Set(order.unseen.map((e) => e.id));
+    found = order.history.filter((e) => unseen.has(e.id) && OVERVIEW_KINDS.has(e.kind));
+  } else {
+    found = order.history.filter((e) => e.id > ui.lastEvent && OVERVIEW_KINDS.has(e.kind));
+  }
+  ui.lastEvent = newest;
+  if (!found.length) return;
+  ui.fresh = [...ui.fresh, ...found];
+  if (ui.tab !== "overview") ui.overviewNew = true;
 }

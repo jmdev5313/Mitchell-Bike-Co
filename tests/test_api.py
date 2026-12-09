@@ -115,6 +115,7 @@ def test_after_approval_the_mechanic_runs_the_repair(client, conn, approved):
     assert order["status"] == "in_progress" and order["next_step"]["action"]["kind"] == "finish"
     assert [e["kind"] for e in order["history"]][-2:] == ["parts_received", "repair_started"]
     assert order["history"][-1]["actor"] == "shop"
+    assert order["history"][-2]["detail"] == {"purchase_order_id": po.id}  # the Overview marks that order's line
     done = client.post(f"/api/work-orders/{approved}/finish", headers=STAFF).json()
     assert done["status"] == "done" and done["purchase_orders"][0]["status"] == "received"
 

@@ -157,7 +157,7 @@ function render(story) {
 /** Whose turn, and one short line. The rings show which button; the steps up top show where you are. */
 function guideText(story, first) {
   const total = story.total_cents !== null ? dollars(story.total_cents) : "the quote";
-  if (recording && recording.next_message && story.whose === "mechanic") {
+  if (recording && recording.next_message && story.whose === "mechanic" && story.action !== "reply") {
     return [h("span", { class: "lead whose-recorded" }, "Recorded run"), h("span", {}, story.step === 1
       ? "Press Play in the workshop to watch the Agent's recorded turn. It plays at the speed it ran, about 30 seconds."
       : `Press Play: the Agent drafts ${first}'s message, as recorded.`)];
@@ -181,13 +181,13 @@ function guideText(story, first) {
       return say(`Send the Agent's quote to ${first}.`);
     case 3:
       return story.whose === "mechanic"
-        ? say(first, " wrote to the shop: answer her, then it's her turn to approve.")
-        : say(`Open Customer POV and approve ${total}.${recording ? "" : " Optional: press Tab to ask a question first."}`);
+        ? say(first, " wrote to the shop: answer her from the Messages tab, then it's her turn to approve.")
+        : say(`Open Customer POV and approve ${total}. Optional: press Tab to ask a question first.`);
     case 4:
-      return say(`${story.next_step}.`);
+      return say(/[.!?]$/.test(story.next_step) ? story.next_step : `${story.next_step}.`);  // "…from Velo Supply Co." already ends in one
     case 5:
       return story.whose === "mechanic"
-        ? say(first, " wrote to the shop: answer her. She can pay any time.")
+        ? say(first, " wrote to the shop: answer her from the Messages tab. She can pay any time.")
         : say(`Open Customer POV and pay ${total} with Stripe's test card: no real money moves.`);
     default:
       return story.status === "declined"
@@ -205,11 +205,13 @@ function cue(story) {
   let mechanic = [];
   if (story.answered && !id) {
     mechanic = [];  // the Agent answered without a work order: nothing to point at
-  } else if (story.whose === "mechanic" && recording && recording.next_message) {
+  } else if (story.whose === "mechanic" && recording && recording.next_message && story.action !== "reply") {
     mechanic = [".job-chat .composer button[type=submit]", '.job[data-view="work"] .job-switch button:first-child'];  // Play
   } else if (story.whose === "mechanic") {
     if (story.step === 1) mechanic = id ? [] : [".start-agent", ".job-chat .composer button[type=submit]"];
-    else mechanic = [...(story.action === "send_draft" ? draft : [".nextbar .do .btn", ".reply-band .btn-ask"]), ...row,
+    else mechanic = [...(story.action === "send_draft" ? draft : [".nextbar .do .btn", recording ? ".reply-band .btn-write" : ".reply-band .btn-ask"]), ...row,
+      // When the next button is on a tab that isn't showing, ring the tab.
+      story.action === "reply" ? '#tab-messages[aria-selected="false"]' : story.action && story.action !== "send_draft" ? '#tab-overview[aria-selected="false"]' : null,
       '.job[data-view="chat"] .job-switch button:last-child'];  // the next button is on the work order half
   }
   const customer = story.whose === "customer" ? [".btn-big"] : [];

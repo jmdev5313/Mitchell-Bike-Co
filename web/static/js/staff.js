@@ -177,7 +177,7 @@ export function unanswered(order) {
  * The Customer's unanswered message, at the top of the Messages tab, with the two ways to answer it:
  * ask the Agent for a draft, or write one yourself. Either way it becomes a draft that only the Mechanic sends.
  */
-export function replyBand(order, { onAskAgent, onChange, customerName }) {
+export function replyBand(order, { onAskAgent, onChange, customerName, agent = true }) {
   const waiting = unanswered(order);
   if (!waiting.length || order.messages.some((m) => m.status === "draft")) return null;
   const first = (customerName || "the Customer").split(" ")[0];
@@ -214,14 +214,16 @@ export function replyBand(order, { onAskAgent, onChange, customerName }) {
       h("button", { type: "button", class: "btn btn-outline", onclick: () => run("Saving…", write) }, "Save as draft"),
       h("button", { type: "button", class: "linkish", onclick: () => { writer.hidden = true; choices.hidden = false; status.textContent = ""; choices.querySelector("button").focus(); } }, "Cancel")));
 
+  // In a recorded run the Agent's turns are the recording's, so the Mechanic writes this one.
   const choices = h("div", { class: "actions" },
-    h("button", { type: "button", class: "btn btn-ask", onclick: () => {
+    agent ? h("button", { type: "button", class: "btn btn-ask", onclick: () => {
       status.textContent = "Sent to the Agent in the chat. Its draft replaces this when it's ready.";
       onAskAgent(order.next_step.action && order.next_step.action.prompt
         || `${first} replied on work order #${id}. Draft an answer I can send.`);
-    } }, "Ask the Agent to draft a reply"),
-    h("button", { type: "button", class: "btn btn-outline", onclick: () => { choices.hidden = true; writer.hidden = false; textarea.focus(); } },
-      "Write it yourself"));
+    } }, "Ask the Agent to draft a reply") : null,
+    h("button", { type: "button", class: `btn btn-write${agent ? " btn-outline" : ""}`, onclick: () => { choices.hidden = true; writer.hidden = false; textarea.focus(); } },
+      agent ? "Write it yourself" : "Write a reply"),
+    agent ? null : h("span", { class: "small muted" }, "In a recorded run the Agent's turns are the recorded ones, so you answer this one."));
 
   return h("div", { class: "reply-band", id: `reply-band-${id}`, tabindex: "-1", role: "region", "aria-label": `${first} is waiting for a reply` },
     h("div", { class: "head" },
