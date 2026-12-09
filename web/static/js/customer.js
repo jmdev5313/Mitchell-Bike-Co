@@ -14,7 +14,6 @@ let busy = false;
 let checkoutLink = null;  // inside the demo stage, when the browser blocks the checkout tab
 let confirmingDecline = false;
 let error = null;
-let canAsk = true;  // false in a recorded run: answering a question needs the live Agent
 
 // Plain words for parts: the Customer never sees part numbers or trade names.
 const PART_WORDS = {
@@ -63,7 +62,6 @@ let current = null;
 function rerender() { if (current) render(current); }
 
 function render(view) {
-  canAsk = view.can_ask !== false;
   current = view;
   workOrderLabel.textContent = `Work order #${view.work_order_id}`;
   document.title = `${titleFor(view)} · Mitchell Bike Co.`;
@@ -135,11 +133,6 @@ function thread(view, { excludeId = null, title = "Messages with the shop" } = {
 
 /** The reply box. A `suggestion` shows as the placeholder and becomes real text on Tab or a tap. */
 function replyForm(placeholder, { suggestion = null } = {}) {
-  if (!canAsk) {
-    return h("div", { class: "reply-closed" },
-      h("strong", {}, "Questions? Message the shop"),
-      h("p", {}, "Not in a recorded run: answering needs the live Agent. You can still approve, decline or pay."));
-  }
   const input = h("input", {
     id: "reply", class: "input", type: "text", name: "body", required: true,
     placeholder: suggestion || placeholder, autocomplete: "off", maxlength: 2000,
@@ -221,7 +214,7 @@ function quoteScreen(view) {
           h("button", { type: "button", class: "btn", disabled: busy, onclick: () => decide(false) }, "Yes, decline"),
           h("button", { type: "button", class: "btn btn-outline", disabled: busy,
             onclick: () => { confirmingDecline = false; rerender(); } }, "Keep the quote")))
-    : h("div", { style: "display: flex; flex-direction: column; gap: 2px; margin-top: 16px" },
+    : h("div", { class: "decide-bar", style: "display: flex; flex-direction: column; gap: 2px; margin-top: 16px" },
         h("button", { type: "button", class: "btn btn-big", disabled: busy, onclick: () => decide(true) },
           busy ? "Saving…" : `Approve ${dollars(view.quote.total_cents)}`),
         h("button", { type: "button", class: "btn-text", disabled: busy,
@@ -316,7 +309,7 @@ function readyScreen(view) {
       h("span", { class: "label" }, "Amount due"),
       h("span", { class: "value num" }, dollars(view.quote.total_cents))),
     testModeNotice(),
-    h("div", { style: "margin-top: 12px" },
+    h("div", { class: "decide-bar", style: "margin-top: 12px" },
       h("button", { type: "button", class: "btn btn-big", disabled: busy, onclick: pay },
         busy ? "Opening the test checkout…" : `Pay ${dollars(view.quote.total_cents)} (test)`),
       h("div", { class: "secure-note" }, icon(LOCK, 14, 1.8), "Stripe checkout in test mode: no card is charged"),

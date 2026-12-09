@@ -43,7 +43,8 @@ def customer_decides(conn: sqlite3.Connection, quote_message_id: int, approved: 
         result.update(procurement.place_planned_orders(conn, work_order_id))
         for po in result["placed"]:
             events.record(conn, work_order_id, "shop", "order_placed",
-                          f"Placed the planned order: {', '.join(po['skus'])} from {po['supplier']}, {_dollars(po['total_cents'])}",
+                          f"Placed the planned order: {procurement.describe_parts(conn, po['skus'])} from {po['supplier']}, "
+                          f"{_dollars(po['total_cents'])}",
                           {"purchase_order_id": po["id"]})
         for failure in result["failed"]:
             events.record(conn, work_order_id, "shop", "order_failed",

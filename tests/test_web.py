@@ -75,7 +75,7 @@ def test_next_step_follows_the_work_order(conn, tmp_path, monkeypatch, diagnosed
     msgs.send_draft(conn, msgs.draft_message(conn, diagnosed, "Yes, Thursday works").id)  # answered
     flow.customer_decides(conn, draft.id, approved=True)  # the shop places the planned order
     step = next_step(conn, diagnosed, "awaiting_parts")
-    assert step["action"]["kind"] == "receive" and step["action"]["label"] == "Mark AD-C11-34W received"
+    assert step["action"]["kind"] == "receive" and step["action"]["label"] == "Mark the cassette received"
     procurement.receive_purchase_order(conn, step["action"]["purchase_order_id"])
     step = next_step(conn, diagnosed, "awaiting_parts")
     assert step["action"]["kind"] == "book"

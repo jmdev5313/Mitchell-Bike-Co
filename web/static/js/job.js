@@ -97,7 +97,13 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
   // Keep the reader's place when this screen redraws itself.
   const old = app.querySelector(".job");
   const same = old && old.dataset.order === String(id) && old.dataset.convo === String(currentConvo);
-  const keep = same ? { chat: old.querySelector(".transcript").scrollTop, panel: old.querySelector(".job-panel").scrollTop } : null;
+  const oldChat = same ? old.querySelector(".transcript") : null;
+  const keep = same ? {
+    chat: oldChat.scrollTop,
+    // Reading the end of the conversation (as after a turn): stay at the end, so the Agent's reply and draft show.
+    atEnd: oldChat.scrollHeight - oldChat.scrollTop - oldChat.clientHeight < 120,
+    panel: old.querySelector(".job-panel").scrollTop,
+  } : null;
 
   // --- The conversation ---
   const prefill = takePrefill();
@@ -255,7 +261,7 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
     const thread = order.messages.filter((m) => m.status !== "draft");
     return [
       draftBand(order, { onChange: rerender, customerName: customer }),
-      replyBand(order, { onChange: rerender, customerName: customer, onAskAgent: askAgentToReply }),
+      replyBand(order, { onChange: rerender, customerName: customer, onAskAgent: askAgentToReply, agent: !recording }),
       h("div", { class: "rail-section" },
         h("h2", {}, `Messages with ${first}`),
         thread.length ? h("ol", { class: "mthread" }, thread.map((m) => h("li", {},
@@ -397,7 +403,7 @@ export async function jobScreen(app, { orderId = null, conversationId = null, on
   if (saved) setWidth(saved, false);
   else resizer.setAttribute("aria-valuenow", String(Math.round(panel.getBoundingClientRect().width)));
   if (keep) {
-    transcript.scrollTop = keep.chat;
+    transcript.scrollTop = keep.atEnd ? transcript.scrollHeight : keep.chat;
     panel.scrollTop = keep.panel;
   } else {
     transcript.scrollTop = transcript.scrollHeight;

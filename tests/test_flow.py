@@ -110,7 +110,7 @@ def test_mechanic_and_customer_actions_land_in_history(client, conn, quoted):
         ("customer", "Opened their link for the first time"),
         ("customer", "Asked: “Can it be ready by Friday?”"),
         ("customer", "Approved the $169.98 quote"),
-        ("shop", "Placed the planned order: AD-C11-34W from Velo Supply Co., $42.50"),
+        ("shop", "Placed the planned order: the cassette from Velo Supply Co., $42.50"),
     ]
 
 
@@ -163,3 +163,12 @@ def test_a_job_still_waiting_for_parts_doesnt_start(conn):
     result = flow.customer_decides(conn, quote_id, approved=True)
     assert result["placed"] and result["started"] is False
     assert wo.status(conn, order) == "awaiting_parts"
+
+
+def test_parts_are_described_in_plain_words(conn):
+    from shop.procurement import describe_parts
+
+    assert describe_parts(conn, ["AD-C11-34W"]) == "the cassette"
+    chain = conn.execute("SELECT sku FROM parts WHERE category = 'chain' LIMIT 1").fetchone()[0]
+    assert describe_parts(conn, ["AD-C11-34W", chain]) == "the cassette and chain"
+    assert describe_parts(conn, []) == "the parts"

@@ -76,9 +76,10 @@ def next_step(conn: sqlite3.Connection, work_order_id: int, status: str) -> dict
     if status in ("approved", "awaiting_parts"):
         if open_orders:
             po = open_orders[0]
-            skus = ", ".join(line["sku"] for line in po["lines"])
-            return {"text": f"Mark parts received when they arrive ({skus} from {po['supplier']})", "waiting_on": "mechanic",
-                    "action": {"kind": "receive", "purchase_order_id": po["id"], "label": f"Mark {skus} received"}}
+            parts = procurement.describe_parts(conn, [line["sku"] for line in po["lines"]])
+            arrives = "they arrive" if " and " in parts else "it arrives"
+            return {"text": f"Mark {parts} received when {arrives} from {po['supplier']}", "waiting_on": "mechanic",
+                    "action": {"kind": "receive", "purchase_order_id": po["id"], "label": f"Mark {parts} received"}}
         if wo.parts_short(conn, work_order_id):
             failed = conn.execute(
                 "SELECT 1 FROM work_order_events WHERE work_order_id = ? AND kind = 'order_failed'", (work_order_id,)
@@ -206,7 +207,7 @@ def receive_purchase_order(po_id: int, conn: sqlite3.Connection = Depends(get_db
     po = conn.execute("SELECT work_order_id FROM purchase_orders WHERE id = ?", (po_id,)).fetchone()
     lines = next(o for o in procurement.list_purchase_orders(conn, po["work_order_id"]) if o["id"] == po_id)
     events.record(conn, po["work_order_id"], "mechanic", "parts_received",
-                  f"Marked {', '.join(line['sku'] for line in lines['lines'])} received from {lines['supplier']}",
+                  f"Marked {procurement.describe_parts(conn, [line['sku'] for line in lines['lines']])} received from {lines['supplier']}",
                   {"purchase_order_id": po_id})
     started = flow.start_when_ready(conn, po["work_order_id"])  # the last part in: the shop books and starts it
     return {"status": "received", "repair_started": started}
